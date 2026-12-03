@@ -1,0 +1,12 @@
+{
+	"repo": "https://github.com/cursor/plugins.git",
+	"path": "pstack",
+	"commit": "ab1f702ce8e8b6557edb56b09f52cde8bfb83f17",
+	"mapped": ["skills/", "agents/"],
+	"excluded": [
+		"skills/statechart/",
+		"skills/ketchup-video/",
+		"skills/make-bot-ui/",
+		"skills/poteto-help/"
+	]
+}
