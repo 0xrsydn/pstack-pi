@@ -82,6 +82,9 @@ jobs:
         uses: pullfrog/pullfrog@v0
         with:
           prompt_file: .github/upstream-sync/prompt.md
+          # Pin the sync to Opus. Other Pullfrog runs keep the console's model setting.
+          model: anthropic/claude-opus
+          effort: high
           timeout: 2h
           push: restricted # Feature branches only. No pushes to main, no tags.
         env:
