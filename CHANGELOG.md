@@ -17,12 +17,20 @@ Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release
 - Sync skills and agents with upstream `cursor/plugins` commit `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`.
 - Add the `reframe` skill. It teaches the expert words for what the user is building.
 - Add `skills/poteto-mode/worker.md`. Every `pstack_task` brief starts by pointing the child at it, so the operator's rules reach each child.
+- Add an `upstream:drift` check. It compares every shipped file with the recorded upstream commit, finds each file's closest historical upstream version, and fails when a file is behind upstream or when old upstream text survives a Pi edit. CI runs it on every pull request.
+- Add `piOwned` to `upstream.json` for the files the port rewrites in Pi's terms, so the drift check and the sync never report or overwrite them.
 
 ### Changed
 
 - CI checks that `package.json`, `package-lock.json`, and `CHANGELOG.md` name the same version.
+- Catch up 26 files that fell behind upstream before the recorded base: the principle leaves, `tdd`, `typescript-best-practices`, `blast-radius`, `recall`, `teach`, `figure-it-out`, `no-comments`, `create-verification-skill`, `pause-safely`, `visual-parity`, `authoring-a-skill`, `prototype.md`, `log.sh`, `poteto-agent`, and `interrogate`.
+- Take upstream's shorter `interrogate`. Adversaries run arena Phase A and B, and every finding is verified by rerunning its command. Delete the four reference prompts it no longer uses.
+- Match upstream by loading `why` and `unslop` only from an explicit call. Drop `paths` from `typescript-best-practices`, which Pi does not read, and keep that skill available to automatic selection.
+- Replace `authoring-a-skill`'s reference to a `skill-authoring` skill the port does not ship.
+- Load `poteto-agent`'s skill path from the extension, which adds it to the child's system prompt, instead of searching Cursor's plugin cache.
 - Releases no longer need a hand-made Git tag or a manual `npm publish`.
 - Take the shorter upstream text of `poteto-mode`, its playbooks, the principle leaves, `technical-writing`, `unslop`, `sharpen`, `blast-radius`, `figure-it-out`, `teach`, and `recall`. The Pi mechanics stay: `pstack_task` with `agent` and `role`, one parallel `tasks[]` call for fan-out, and per-task `thinking` in place of model slugs.
+- The upstream sync prompt and the README now require `upstream:drift`, so a sync pull request cannot leave a file behind upstream.
 - `how` runs one read-only explainer with the `how-explainer` role. `why`, `reflect`, and `architect` are short inline instructions. `architect` defers large designs to `arena`.
 - `reflect` edits a copy of a skill in `.pi/skills/` or `~/.pi/agent/skills/`, never the installed package.
 - `shipping` lands a verified stack bottom-up through `gh`. `opening-a-pr` uses the `worker.md` PR rules.

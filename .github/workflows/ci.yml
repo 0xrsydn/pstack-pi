@@ -28,6 +28,8 @@ jobs:
       - run: npm run check
       # Fails on unresolved merge markers and Cursor-only mechanics in skills/ and agents/.
       - run: npm run upstream:check
+      # Every shipped file must match upstream or differ only by Pi edits.
+      - run: npm run upstream:drift
       # package.json, package-lock.json, and the CHANGELOG.md section must agree.
       - run: npm run release:verify
       - run: npm pack --dry-run

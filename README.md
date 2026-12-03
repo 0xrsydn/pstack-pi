@@ -344,7 +344,9 @@ Private history and evidence paths do not belong in the published mode skill.
 
 The skills and agents follow upstream `cursor/plugins` commit `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`, adapted to Pi. This covers `poteto-mode`, its playbooks and `worker.md`, the routed skills (`how`, `why`, `reflect`, `architect`, `arena`, `swarm`, `interrogate`), the principle leaves, and the new `reframe` skill. The extension keeps the Pi-native setup, all 17 routing roles, and isolated delegation.
 
-Upstream removed the Orchestrate playbook, its `orch` scripts, the `check-plan` script, and the reference prompts of `how`, `why`, `reflect`, and `architect`. The port removes them too.
+Upstream removed the Orchestrate playbook, its `orch` scripts, the `check-plan` script, and the reference prompts of `how`, `why`, `reflect`, `architect`, and `interrogate`. The port removes them too. `interrogate` follows upstream's structure: adversaries run arena Phase A and B, then every finding is verified by rerunning its command.
+
+The port also carries the current upstream text for files that had drifted before the recorded base, such as the principle leaves, `tdd`, `typescript-best-practices`, and `blast-radius`. `upstream:drift` keeps that true in CI, so a file that falls behind cannot hide again.
 
 These upstream items stay excluded or follow-up work:
 
@@ -357,7 +359,11 @@ Cursor-specific execution mechanics must be adapted to Pi before inclusion. Pers
 
 ## Upstream tracking
 
-[`upstream.json`](upstream.json) records the upstream repository, the `pstack` directory, and the full upstream commit that the port last synced with. It also lists the mapped directories (`skills/`, `agents/`) and the excluded paths.
+[`upstream.json`](upstream.json) records the upstream repository, the `pstack` directory, and the full upstream commit that the port last synced with. It also lists:
+
+- `mapped`: the directories the port ships (`skills/`, `agents/`).
+- `excluded`: upstream paths the port does not ship.
+- `piOwned`: files the port rewrites in Pi's terms, so a text comparison would always report them. `setup-pstack` is the main one.
 
 Check how far the port is behind upstream:
 
@@ -365,7 +371,7 @@ Check how far the port is behind upstream:
 npm run upstream:status
 ```
 
-The command makes a blobless clone of `cursor/plugins` in a temporary cache. It prints the upstream commits since the recorded base and puts every changed file in one class:
+The command makes a bare clone of `cursor/plugins` in a temporary cache. It prints the upstream commits since the recorded base and puts every changed file in one class:
 
 | Class | Meaning |
 | --- | --- |
@@ -377,7 +383,20 @@ The command makes a blobless clone of `cursor/plugins` in a temporary cache. It 
 | New upstream file | Upstream added the file. It needs a Pi adaptation. |
 | Excluded or removed in Pi | The port does not ship the file. Nothing is applied. |
 
-`node scripts/upstream.mjs prepare --report <file>` applies copies, deletions, and merges to the working tree. It writes diff3 conflict markers into conflicted files and records the target commit in `upstream.json`. `npm run upstream:check` fails on unresolved conflict markers and on Cursor-only mechanics, such as `~/.cursor` paths or `run_in_background`, in Markdown files under the mapped directories. CI runs this check on every pull request.
+`node scripts/upstream.mjs prepare --report <file>` applies copies, deletions, and merges to the working tree. It writes diff3 conflict markers into conflicted files and records the target commit in `upstream.json`. Files listed in `piOwned` are reported, never overwritten.
+
+`npm run upstream:check` fails on unresolved conflict markers and on Cursor-only mechanics, such as `~/.cursor` paths or `run_in_background`, in Markdown files under the mapped directories.
+
+`npm run upstream:drift` compares every shipped file with the recorded upstream commit, not only the files that upstream changed since the base. For a file that differs, it finds the closest historical upstream version, three-way merges that version with the Pi copy and the target, and treats the file as adapted when the merge returns the Pi copy unchanged. It fails when:
+
+- The Pi copy matches an old upstream version, so upstream already fixed or shortened that text (`stale`).
+- Merging the target changes the Pi copy, so an upstream edit was never applied (`stale-merge`).
+- The Pi copy keeps a line that existed in an older upstream version but not in the target (`stale-text`). This catches text the sync cannot see, because the file drifted before the recorded base.
+- Upstream ships a file the port lacks (`missing`), or the port ships a file that upstream removed and `piOwned` does not list (`unlisted`).
+
+`--apply` writes the upstream copy, or the merge result, over the stale files. Conflicted merges are written with diff3 markers. `drift` reports same-line edits that conflict without failing, because the Pi copy may already carry the new upstream wording.
+
+CI runs `upstream:check`, `upstream:drift`, and `release:verify` on every pull request.
 
 ### Automatic sync with Pullfrog
 
