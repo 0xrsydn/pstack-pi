@@ -389,7 +389,7 @@ The [`Upstream sync`](.github/workflows/upstream-sync.yml) workflow runs every M
 4. A [Pullfrog](https://pullfrog.com) agent follows [`.github/upstream-sync/prompt.md`](.github/upstream-sync/prompt.md). The agent resolves conflicts, adapts Cursor mechanics to Pi, updates this section and the changelog, and runs the checks.
 5. The agent pushes an `upstream-sync/<commit>` branch and opens a pull request. The `push: restricted` input blocks pushes to `main` and tag pushes.
 
-The agent does not edit `extensions/` and does not change the package version. Upstream changes to model defaults or routing go into the pull request as follow-up work.
+The sync step always runs on Claude Opus at high effort. Other Pullfrog runs use the model setting in the Pullfrog console. The agent does not edit `extensions/` and does not change the package version. Upstream changes to model defaults or routing go into the pull request as follow-up work.
 
 Setup:
 
