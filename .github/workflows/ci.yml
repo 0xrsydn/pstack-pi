@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch: # The Release PR workflow starts CI on its branch this way.
 
 permissions:
   contents: read
@@ -27,4 +28,6 @@ jobs:
       - run: npm run check
       # Fails on unresolved merge markers and Cursor-only mechanics in skills/ and agents/.
       - run: npm run upstream:check
+      # package.json, package-lock.json, and the CHANGELOG.md section must agree.
+      - run: npm run release:verify
       - run: npm pack --dry-run

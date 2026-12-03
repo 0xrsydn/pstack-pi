@@ -1,0 +1,87 @@
+name: Release PR
+run-name: Release PR (${{ inputs.bump }})
+
+# Manual: bump the version, rename "## Unreleased" in CHANGELOG.md, and open a
+# release/v<version> PR. Merging it starts the Release workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        type: choice
+        description: Before 1.0, use minor for breaking changes and patch for compatible ones.
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Push the release branch.
+      pull-requests: write # Open the PR.
+      actions: write # Start CI on the branch. Pushes made with GITHUB_TOKEN start no workflows.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Bump version and changelog
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          node scripts/release.mjs prepare "$BUMP"
+          version=$(node -p 'require("./package.json").version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          node scripts/release.mjs verify --tag "v$version"
+
+      - name: Refuse a version that already exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          name=$(node -p 'require("./package.json").name')
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Tag v$VERSION already exists."; exit 1
+          fi
+          if npm view "$name@$VERSION" version >/dev/null 2>&1; then
+            echo "::error::$name@$VERSION is already on npm."; exit 1
+          fi
+          open=$(gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("release/"))] | length')
+          if [ "$open" != "0" ]; then
+            echo "::error::A release/* PR is already open. Merge or close it first."; exit 1
+          fi
+
+      - name: Push the branch and open the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="release/v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "release $VERSION"
+          git push origin "$branch"
+          {
+            echo "Merging this PR tags \`v$VERSION\`, publishes the GitHub release and publishes to npm."
+            echo
+            echo "## Release notes"
+            echo
+            node scripts/release.mjs notes
+          } > "$RUNNER_TEMP/body.md"
+          if ! gh pr create --base main --head "$branch" --title "release $VERSION" --body-file "$RUNNER_TEMP/body.md"; then
+            echo "::error::Could not open the PR. Enable 'Allow GitHub Actions to create and approve pull requests' in Settings > Actions > General, or open it by hand: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch"
+            exit 1
+          fi
+          gh workflow run ci.yml --ref "$branch"

@@ -17,6 +17,7 @@
 		"test": "node --experimental-strip-types --test extensions/pstack/*.test.ts skills/automate-me/scripts/*.test.mjs scripts/*.test.mjs",
 		"upstream:status": "node scripts/upstream.mjs status",
 		"upstream:check": "node scripts/upstream.mjs check",
+		"release:verify": "node scripts/release.mjs verify",
 		"typecheck": "tsc --noEmit"
 	},
 	"keywords": [

@@ -11,6 +11,14 @@ Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release
 - Add a weekly `Upstream sync` workflow. A Pullfrog agent adapts the merged result to Pi and opens a pull request.
 - Add CI that runs `npm run check`, `npm run upstream:check`, and `npm pack --dry-run`.
 - Add the standard Pullfrog workflow for manual agent runs.
+- Add `scripts/release.mjs` with `prepare`, `notes`, and `verify` commands, plus tests. `prepare` bumps `package.json` and `package-lock.json` and renames `## Unreleased` to the new version.
+- Add a manual `Release PR` workflow that opens a `release/v<version>` pull request.
+- Add a `Release` workflow that runs after a release pull request merges. It creates the annotated tag, the GitHub release with the archive and its SHA-256 file, and the npm publication through trusted publishing. A re-run finishes a partial release.
+
+### Changed
+
+- CI checks that `package.json`, `package-lock.json`, and `CHANGELOG.md` name the same version.
+- Releases no longer need a hand-made Git tag or a manual `npm publish`.
 
 ## 0.17.1
 
