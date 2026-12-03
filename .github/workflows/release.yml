@@ -1,0 +1,128 @@
+name: Release
+
+# Runs when package.json changes on main, usually from a merged release PR.
+# Each step checks its own result first, so a re-run finishes a partial release.
+# Order: tag, GitHub release, npm. An npm failure leaves the tag and release in place.
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Create the tag and the GitHub release.
+      id-token: write # npm trusted publishing and provenance.
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the release commit
+        id: state
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          name=$(node -p 'require("./package.json").name')
+          tag="v$version"
+          sha=$GITHUB_SHA
+          tag_exists=false
+          if ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" 2>/dev/null); then
+            tag_exists=true
+            obj=$(jq -r .object.sha <<<"$ref")
+            if [ "$(jq -r .object.type <<<"$ref")" = tag ]; then
+              obj=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$obj" --jq .object.sha)
+            fi
+            sha=$obj
+            echo "::notice::$tag already exists at $sha. Finishing the release from that commit."
+          fi
+          release_exists=false
+          if gh release view "$tag" >/dev/null 2>&1; then release_exists=true; fi
+          npm_exists=false
+          if npm view "$name@$version" version >/dev/null 2>&1; then npm_exists=true; fi
+          {
+            echo "version=$version"; echo "name=$name"; echo "tag=$tag"; echo "sha=$sha"
+            echo "tag_exists=$tag_exists"; echo "release_exists=$release_exists"; echo "npm_exists=$npm_exists"
+          } >> "$GITHUB_OUTPUT"
+          done=false
+          if [ "$tag_exists$release_exists$npm_exists" = truetruetrue ]; then done=true; fi
+          echo "done=$done" >> "$GITHUB_OUTPUT"
+          echo "$tag: tag=$tag_exists release=$release_exists npm=$npm_exists"
+
+      - name: Check out the release commit
+        if: steps.state.outputs.done == 'false' && steps.state.outputs.sha != github.sha
+        env:
+          SHA: ${{ steps.state.outputs.sha }}
+        run: git checkout --detach "$SHA"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.state.outputs.done == 'false'
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify and build
+        if: steps.state.outputs.done == 'false'
+        env:
+          TAG: ${{ steps.state.outputs.tag }}
+        run: |
+          node scripts/release.mjs verify --tag "$TAG"
+          npm ci --ignore-scripts
+          npm run check
+          npm run upstream:check
+          mkdir -p dist
+          npm pack --pack-destination dist
+          cd dist && for f in *.tgz; do sha256sum "$f" > "$f.sha256"; done && cat ./*.sha256
+
+      - name: Create the annotated tag
+        if: steps.state.outputs.tag_exists == 'false'
+        env:
+          TAG: ${{ steps.state.outputs.tag }}
+          SHA: ${{ steps.state.outputs.sha }}
+        run: |
+          obj=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" -f tag="$TAG" -f message="release ${TAG#v}" -f object="$SHA" -f type=commit --jq .sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$obj" >/dev/null
+          echo "Created $TAG at $SHA"
+
+      - name: Create the GitHub release
+        if: steps.state.outputs.release_exists == 'false'
+        env:
+          TAG: ${{ steps.state.outputs.tag }}
+          VERSION: ${{ steps.state.outputs.version }}
+          NAME: ${{ steps.state.outputs.name }}
+        run: |
+          {
+            node scripts/release.mjs notes
+            echo
+            echo "### Install"
+            echo
+            echo '```bash'
+            echo "pi install git:github.com/$GITHUB_REPOSITORY@$TAG"
+            echo "npm install $NAME@$VERSION"
+            echo '```'
+            echo
+            echo "### Artifact"
+            echo
+            echo '```text'
+            cat dist/*.sha256
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" dist/* --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Publish to npm
+        if: steps.state.outputs.npm_exists == 'false' && vars.NPM_PUBLISH != 'false'
+        run: |
+          # Trusted publishing needs npm 11.5.1 or newer. Node 22 ships npm 10.
+          npm install -g npm@11
+          npm publish dist/*.tgz --access public

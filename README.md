@@ -414,7 +414,7 @@ npm install --ignore-scripts
 npm run check
 ```
 
-The tests cover config validation, budget application, legacy migration, atomic persistence, workspace-scoped Pi history retrieval, and upstream sync classification.
+The tests cover config validation, budget application, legacy migration, atomic persistence, workspace-scoped Pi history retrieval, upstream sync classification, and release version handling.
 History tests use temporary session files for branches, fork copies, date filtering, malformed data, and workspace isolation.
 TypeScript checks the extension against Pi's public extension types.
 
@@ -422,13 +422,37 @@ TypeScript checks the extension against Pi's public extension types.
 
 pstack-pi uses its own package version. It does not claim full parity with the same-numbered upstream Cursor release. The routing config's `version` is a separate schema version.
 
-1. Update `package.json`, both root version fields in `package-lock.json`, and [CHANGELOG.md](CHANGELOG.md) in a pull request.
-2. Keep versions aligned. Before 1.0, use a minor bump for breaking changes and a patch bump for compatible fixes.
-3. Run `npm ci --ignore-scripts`, `npm run check`, and `npm pack --dry-run`. Verify examples and release references.
-4. Merge the reviewed pull request. Fetch `main` with Jujutsu and re-run checks against the merged commit.
-5. Create an annotated `v<version>` tag on that exact commit. Never move or overwrite a published release tag.
-6. Push only that tag, then publish a GitHub release with changes, migration notes, known limits, and validation results.
-7. Attach the `npm pack` archive and a SHA-256 checksum file. The archive is a package artifact, not an npm registry publication.
-8. Update consumers to the published tag or its exact commit. Install the new source and verify startup with skills disabled.
+### Versioning
 
-Jujutsu handles change management. Use Git only to create and push annotated tags, which this workflow cannot manage through Jujutsu. Publishing a GitHub release does not run `npm publish`; npm registry publication requires a separate decision and credentials.
+- Versions use `MAJOR.MINOR.PATCH` without prerelease suffixes.
+- Before 1.0, use a minor bump for breaking changes and a patch bump for compatible fixes.
+- `package.json`, both root version fields in `package-lock.json`, and a `CHANGELOG.md` section always name the same version. CI runs `npm run release:verify` to check this.
+- A published version number is never reused. Release tags are never moved or overwritten.
+
+### Changelog
+
+Every pull request that changes shipped behavior adds an entry under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md). Use `### Added`, `### Changed`, `### Removed`, and `### Fixed` subsections. Upstream sync pull requests add their own entries there. A release renames `## Unreleased` to the new version, so the release notes are the text that reviewers already approved.
+
+### Cut a release
+
+1. Run the **Release PR** workflow from the Actions tab. Pick `patch`, `minor`, or `major`.
+2. The workflow runs `node scripts/release.mjs prepare <bump>`. It stops if `## Unreleased` is empty, or if the tag, the npm version, or another `release/*` pull request already exists.
+3. The workflow pushes `release/v<version>`, opens a pull request, and starts CI on the branch.
+4. Review the pull request. Add migration notes and known limits to the changelog section on the branch if needed.
+5. Merge the pull request. The **Release** workflow then:
+   1. Verifies the versions and the changelog against the tag name.
+   2. Runs `npm run check`, `npm run upstream:check`, and `npm pack`.
+   3. Creates the annotated `v<version>` tag on the merged commit through the GitHub API.
+   4. Creates the GitHub release with the changelog section, install commands, the `npm pack` archive, and its SHA-256 file.
+   5. Publishes the same archive to npm through trusted publishing, with provenance.
+6. Update consumers to the new tag. Install the new source and verify startup with skills disabled.
+
+Each Release step checks whether its result exists before it runs. If a step fails, fix the cause and re-run **Release** from the Actions tab. When the tag exists, the re-run builds from the tagged commit, not from the newest `main`.
+
+To prepare a release locally, run `node scripts/release.mjs prepare <bump>` in a new Jujutsu change and open the pull request yourself. Merging it starts the same Release workflow, so you never create or push tags by hand.
+
+### One-time setup
+
+1. In **Settings > Actions > General**, enable **Allow GitHub Actions to create and approve pull requests**. The Release PR workflow needs this setting to open the pull request.
+2. On npmjs.com, open the settings for `@0xrsydn/pstack-pi`. Add a trusted publisher for GitHub Actions with repository `0xrsydn/pstack-pi` and workflow `release.yml`. No `NPM_TOKEN` secret is needed.
+3. To skip npm, set the repository variable `NPM_PUBLISH` to `false`. The tag and the GitHub release still publish.
