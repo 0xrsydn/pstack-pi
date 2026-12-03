@@ -342,16 +342,16 @@ Private history and evidence paths do not belong in the published mode skill.
 
 ## Upstream scope
 
-This port includes the Pi-native setup, all 17 routing roles, isolated delegation, and adaptations of the existing bundled workflows. It is not a complete synchronization with the latest Cursor pstack release.
+The skills and agents follow upstream `cursor/plugins` commit `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`, adapted to Pi. This covers `poteto-mode`, its playbooks and `worker.md`, the routed skills (`how`, `why`, `reflect`, `architect`, `arena`, `swarm`, `interrogate`), the principle leaves, and the new `reframe` skill. The extension keeps the Pi-native setup, all 17 routing roles, and isolated delegation.
 
-The port now includes the portable upstream skills: `correct`, `sharpen`, `in-your-own-words`, `ketchup`, `benchmark-checklist`, `create-formal-verification-skill`, `maintain-formal-verification-skill`, and the principle leaves `principle-attack-the-premise`, `principle-explain-the-number`, and `principle-test-behavior-not-implementation`.
+Upstream removed the Orchestrate playbook, its `orch` scripts, the `check-plan` script, and the reference prompts of `how`, `why`, `reflect`, and `architect`. The port removes them too.
 
-These upstream items stay follow-up work:
+These upstream items stay excluded or follow-up work:
 
 - `statechart` and `poteto-help`, which need a Pi adaptation of Cursor-specific mechanics.
 - `ketchup-video`, which renders a video that a terminal cannot show inline.
 - `make-bot-ui` and the `benny` automations, which target Cursor and Grok Bot services.
-- The newest upstream rewrites of `poteto-mode`, its playbooks, `why`, `how`, and `interrogate`. This port edits those files for Pi, so each needs a three-way merge instead of a copy.
+- The upstream model defaults and routing changes: an Opus-first preset, three-seat panels with Fable 5.2 and Gemini 4 Neon, nine roles instead of 17, and no level above `xhigh`. The extension keeps its own preset and roles until the maintainer decides.
 
 Cursor-specific execution mechanics must be adapted to Pi before inclusion. Personal provider choices and the parent Pi default model are user configuration, not package defaults.
 
