@@ -8,6 +8,7 @@ The workflow already ran `node scripts/upstream.mjs prepare`. The working tree h
 - `.upstream-sync/status.json` holds the same data as JSON, including `base` and `target`.
 - `.upstream-sync/cache` is a bare clone of upstream. Read any version with `git -C .upstream-sync/cache show <commit>:pstack/<path>`. Compare base and target with `git -C .upstream-sync/cache diff <base> <target> -- pstack/<path>`.
 - `upstream.json` already records the target commit. Do not change it.
+- `upstream.json` also lists `piOwned` files. The port rewrites those in Pi's terms, so a text comparison would always report them. Never overwrite them.
 - Copies, deletions and clean merges are applied. Conflicted files contain diff3 markers: `<<<<<<< pstack-pi`, `||||||| upstream-base`, `=======`, `>>>>>>> upstream`.
 
 Never commit anything under `.upstream-sync/`. It is in `.gitignore`.
@@ -30,6 +31,20 @@ Never commit anything under `.upstream-sync/`. It is in `.gitignore`.
 7. Do not edit TypeScript under `extensions/`. Upstream model defaults, routing presets and setup changes are design decisions for the maintainer. List them under `Scope` in the PR as follow-up work.
 8. Write new or edited prose in plain technical English. Use short sentences, active voice and one term per concept. Use no em dashes.
 
+## Drift, not only the base
+
+`prepare` sees only the upstream commits after the recorded base. A file that fell behind before that base stays behind, and nothing reports it. Catch those with:
+
+1. `npm run upstream:drift`. It compares every shipped file with the target and fails on:
+   - `stale`: the Pi copy matches an old upstream version. `node scripts/upstream.mjs drift --apply` copies the target version.
+   - `stale-merge`: merging the target changes the Pi copy, so an upstream edit was never applied. `--apply` writes the merge result. Review it.
+   - `stale-text`: the Pi copy keeps a line that an older upstream version had and the target does not. Fix these by hand, replacing the line with the target text.
+   - `missing`: upstream ships a file the port lacks. Port it, or add its path to `excluded`.
+   - `unlisted`: the port ships a file that upstream removed, or a Pi-only file that `piOwned` does not list. Delete it, or list it.
+   - `pi-owned-missing`: a `piOwned` path that does not exist. Remove it from the list.
+2. For each `stale-conflict`, the tool reports same-line edits without failing. Read the upstream file at the target, then keep the Pi mechanics and take the upstream wording.
+3. Re-run `npm run upstream:drift` until it prints that every shipped file matches upstream or differs only by Pi edits.
+
 ## Docs
 
 - Update the "Upstream scope" section in `README.md` so it matches what the port now ships and what stays excluded.
@@ -43,7 +58,7 @@ Run each command and fix every failure:
 1. `npm run check`
 2. `npm run upstream:check` (no conflict markers, no Cursor-only mechanics)
 3. `npm pack --dry-run`
-4. `grep -rn '\.upstream-sync' --include='*.md' skills agents README.md CHANGELOG.md` must print nothing.
+5. `grep -rn '\.upstream-sync' --include='*.md' skills agents README.md CHANGELOG.md` must print nothing.
 
 ## Deliver
 

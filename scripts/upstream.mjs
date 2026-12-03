@@ -14,7 +14,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -24,8 +24,8 @@ const REGULAR_MODES = new Set(["100644", "100755"]);
 
 export class UsageError extends Error {}
 
-function run(cmd, args, { cwd, encoding = "utf8", allowFail = false } = {}) {
-	const result = spawnSync(cmd, args, { cwd, encoding, maxBuffer: MAX_BUFFER });
+function run(cmd, args, { cwd, encoding = "utf8", allowFail = false, input } = {}) {
+	const result = spawnSync(cmd, args, { cwd, encoding, input, maxBuffer: MAX_BUFFER });
 	if (result.error) throw result.error;
 	if (result.status !== 0 && !allowFail) {
 		const stderr = Buffer.isBuffer(result.stderr) ? result.stderr.toString() : result.stderr;
@@ -44,7 +44,7 @@ export function readConfig(root) {
 	} catch (error) {
 		throw new UsageError(`cannot read ${file}: ${error.message}`);
 	}
-	const { repo, path, commit, mapped, excluded = [] } = raw ?? {};
+	const { repo, path, commit, mapped, excluded = [], piOwned = [] } = raw ?? {};
 	const relativePath = (p) => typeof p === "string" && p !== "" && !p.startsWith("/") && !p.split("/").includes("..");
 	if (typeof repo !== "string" || repo === "") throw new UsageError(`${CONFIG_FILE}: "repo" must be a non-empty string`);
 	if (!relativePath(path) || path.endsWith("/")) throw new UsageError(`${CONFIG_FILE}: "path" must be a relative directory without a trailing slash`);
@@ -55,7 +55,10 @@ export function readConfig(root) {
 	if (!Array.isArray(excluded) || !excluded.every(relativePath)) {
 		throw new UsageError(`${CONFIG_FILE}: "excluded" must list relative paths; end a directory with "/"`);
 	}
-	return { repo, path, commit, mapped, excluded };
+	if (!Array.isArray(piOwned) || !piOwned.every((p) => relativePath(p) && !p.endsWith("/"))) {
+		throw new UsageError(`${CONFIG_FILE}: "piOwned" must list relative file paths`);
+	}
+	return { repo, path, commit, mapped, excluded, piOwned };
 }
 
 export function writeConfigCommit(root, commit) {
@@ -65,7 +68,7 @@ export function writeConfigCommit(root, commit) {
 	writeFileSync(file, `${JSON.stringify(raw, null, "\t")}\n`);
 }
 
-/** Clones or refreshes a bare, blobless copy of the upstream repository. */
+/** Clones or refreshes a bare copy of the upstream repository. Drift detection reads old file versions, so the clone is full. */
 export function ensureUpstream(repo, cacheDir) {
 	if (existsSync(cacheDir)) {
 		const url = git(cacheDir, ["config", "--get", "remote.origin.url"], { allowFail: true }).stdout.trim();
@@ -74,7 +77,7 @@ export function ensureUpstream(repo, cacheDir) {
 		return;
 	}
 	mkdirSync(dirname(cacheDir), { recursive: true });
-	git(undefined, ["clone", "--quiet", "--bare", "--filter=blob:none", repo, cacheDir]);
+	git(undefined, ["clone", "--quiet", "--bare", repo, cacheDir]);
 }
 
 function resolveCommit(cacheDir, ref) {
@@ -137,9 +140,10 @@ function mergeThree(local, base, upstream) {
 function mapPath(config, upstreamPath) {
 	const path = upstreamPath.slice(config.path.length + 1);
 	if (!config.mapped.some((dir) => path.startsWith(dir))) return { path, mapped: false };
-	const excluded = config.excluded.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
-	return { path, mapped: true, excluded };
+	return { path, mapped: true, excluded: isExcluded(config, path), piOwned: config.piOwned.includes(path) };
 }
+
+const isExcluded = (config, path) => config.excluded.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p));
 
 function classify(cacheDir, root, base, target, change, path) {
 	const baseEntry = change === "A" ? null : treeEntry(cacheDir, base, path.upstream);
@@ -193,6 +197,7 @@ export function computePlan({ root, cacheDir, target: targetRef = "HEAD" }) {
 		const mapped = mapPath(config, upstreamPath);
 		if (!mapped.mapped) unmapped.push({ path: mapped.path, change });
 		else if (mapped.excluded) files.push({ path: mapped.path, change, action: "excluded" });
+		else if (mapped.piOwned) files.push({ path: mapped.path, change, action: "pi-owned" });
 		else files.push(classify(cacheDir, root, base, target, change, { upstream: upstreamPath, local: mapped.path }));
 	}
 	return { repo: config.repo, upstreamPath: config.path, cacheDir, base, target, behind: commits.length, commits, files, unmapped };
@@ -236,6 +241,7 @@ const SECTIONS = [
 	["review-add", "Added upstream, different local file", "Upstream added these paths, and a different local file already exists."],
 	["review-binary", "Binary files changed on both sides", "The Pi copies stay in place."],
 	["review-special", "Symlinks or submodules", "The Pi copies stay in place."],
+	["pi-owned", "Pi-owned files changed upstream", "Not applied. upstream.json lists these as Pi rewrites. Read the upstream diff and port its intent by hand."],
 	["add", "New upstream files", "Copied in unchanged. Adapt them to Pi or exclude them."],
 	["merge", "Clean three-way merges", "Applied. Review them for Cursor-only mechanics."],
 	["copy", "Copied from upstream", "The Pi copies matched the upstream base."],
@@ -324,19 +330,177 @@ export function checkTree(root) {
 	return findings;
 }
 
+/** Lists every version of one upstream file up to a commit, newest first, with a label for each. */
+function blobVersions(cacheDir, commit, upstreamPath) {
+	const out = git(cacheDir, ["log", "--format=commit %h %ad", "--date=short", "--raw", "--no-abbrev", "--no-renames", commit, "--", upstreamPath]).stdout;
+	const versions = new Map();
+	let current = "";
+	for (const line of out.split("\n")) {
+		if (line.startsWith("commit ")) {
+			current = line.slice(7);
+			continue;
+		}
+		const m = /^:\d+ \d+ ([0-9a-f]{40}) ([0-9a-f]{40}) /.exec(line);
+		if (!m) continue;
+		if (!/^0+$/.test(m[2]) && !versions.has(m[2])) versions.set(m[2], current);
+		if (!/^0+$/.test(m[1]) && !versions.has(m[1])) versions.set(m[1], `before ${current}`);
+	}
+	return versions;
+}
+
+function lineDistance(cacheDir, a, b) {
+	const out = git(cacheDir, ["diff", "--numstat", a, b]).stdout.trim();
+	if (out === "") return 0;
+	const [added, deleted] = out.split("\t");
+	return added === "-" ? Number.POSITIVE_INFINITY : Number(added) + Number(deleted);
+}
+
+/**
+ * Classifies one shipped file against the upstream target. The closest historical upstream
+ * version is the file's real base. A file is adapted when a three-way merge of
+ * (local, closest, target) leaves it unchanged, so every difference from the target is a Pi edit.
+ */
+function classifyDrift(cacheDir, target, upstreamPath, local) {
+	const targetEntry = treeEntry(cacheDir, target, upstreamPath);
+	const targetBlob = readBlob(cacheDir, targetEntry.oid);
+	if (sameBytes(local, targetBlob)) return { action: "current" };
+	if (isBinary(local) || isBinary(targetBlob)) return { action: "drift-binary" };
+	const localOid = git(cacheDir, ["hash-object", "-w", "--stdin"], { input: local }).stdout.trim();
+	let base = null;
+	let distance = Number.POSITIVE_INFINITY;
+	for (const [oid, label] of blobVersions(cacheDir, target, upstreamPath)) {
+		const d = lineDistance(cacheDir, oid, localOid);
+		if (d < distance) [base, distance] = [{ oid, label }, d];
+	}
+	const baseBlob = readBlob(cacheDir, base.oid);
+	const detail = { base: base.label, piLines: distance };
+	const merged = mergeThree(local, baseBlob, targetBlob);
+	if (merged.conflicts === 0 && sameBytes(merged.content, local)) {
+		const staleLines = oldUpstreamLines(cacheDir, target, upstreamPath, local, targetBlob);
+		return staleLines.length ? { action: "stale-text", staleLines, ...detail } : { action: "adapted", ...detail };
+	}
+	if (sameBytes(local, baseBlob)) return { action: "stale", content: targetBlob, mode: targetEntry.mode, ...detail };
+	return merged.conflicts === 0
+		? { action: "stale-merge", content: merged.content, ...detail }
+		: { action: "stale-conflict", conflicts: merged.conflicts, content: merged.content, ...detail };
+}
+
+const MIN_STALE_LINE = 24;
+const significant = (line) => line.trim().length >= MIN_STALE_LINE;
+
+/**
+ * Returns local lines that an older upstream version of the file contains and the target does not.
+ * A Pi edit writes new text, so such a line is upstream text that the port never updated.
+ */
+function oldUpstreamLines(cacheDir, target, upstreamPath, local, targetBlob) {
+	const targetLines = new Set(targetBlob.toString("utf8").split("\n"));
+	const extra = local.toString("utf8").split("\n").filter((l) => significant(l) && !targetLines.has(l));
+	if (extra.length === 0) return [];
+	const old = new Set();
+	for (const oid of blobVersions(cacheDir, target, upstreamPath).keys()) {
+		for (const line of readBlob(cacheDir, oid).toString("utf8").split("\n")) if (!targetLines.has(line)) old.add(line);
+	}
+	return [...new Set(extra.filter((l) => old.has(l)))];
+}
+
+const SKIP_NAMES = new Set([".DS_Store"]);
+
+/** Compares every shipped file with the upstream target, by default the recorded base commit. */
+export function computeDrift({ root, cacheDir, target: targetRef }) {
+	const config = readConfig(root);
+	ensureUpstream(config.repo, cacheDir);
+	const target = resolveCommit(cacheDir, targetRef ?? config.commit);
+	const upstreamFiles = git(cacheDir, ["ls-tree", "-r", "-z", "--name-only", target, "--", `${config.path}/`])
+		.stdout.split("\0")
+		.filter(Boolean)
+		.map((p) => mapPath(config, p))
+		.filter((m) => m.mapped && !m.excluded)
+		.map((m) => m.path);
+	const localFiles = config.mapped.flatMap((dir) =>
+		[...walk(join(root, dir))].filter((abs) => !SKIP_NAMES.has(basename(abs))).map((abs) => relative(root, abs).split(sep).join("/")),
+	).filter((p) => !isExcluded(config, p));
+	const files = [];
+	for (const path of [...new Set([...upstreamFiles, ...localFiles])].sort()) {
+		const local = readLocal(root, path);
+		const upstream = upstreamFiles.includes(path);
+		const owned = config.piOwned.includes(path);
+		if (!upstream) files.push({ path, action: owned ? "pi-only" : "unlisted" });
+		else if (local === null) files.push({ path, action: "missing" });
+		else if (owned) files.push({ path, action: sameBytes(local, readBlob(cacheDir, treeEntry(cacheDir, target, `${config.path}/${path}`).oid)) ? "current" : "pi-owned" });
+		else files.push({ path, ...classifyDrift(cacheDir, target, `${config.path}/${path}`, local) });
+	}
+	for (const path of config.piOwned) {
+		if (readLocal(root, path) === null) files.push({ path, action: "pi-owned-missing" });
+	}
+	return { repo: config.repo, upstreamPath: config.path, cacheDir, target, files };
+}
+
+export const DRIFT_FAILURES = new Set(["stale", "stale-merge", "stale-text", "drift-binary", "missing", "unlisted", "pi-owned-missing"]);
+
+/** Writes the target version over stale copies and merge results over stale edits. */
+export function applyDrift(drift, root) {
+	for (const entry of drift.files) {
+		if (!["stale", "stale-merge", "stale-conflict"].includes(entry.action)) continue;
+		const abs = localPath(root, entry.path);
+		writeFileSync(abs, entry.content);
+		if (entry.mode) chmodSync(abs, entry.mode === "100755" ? 0o755 : 0o644);
+	}
+}
+
+const DRIFT_SECTIONS = [
+	["stale-conflict", "Behind upstream, with Pi edits on the same lines", "Review: `--apply` writes diff3 markers against the closest upstream version. These do not fail the check, because the Pi copy may already carry the new upstream wording, and the line check above catches old upstream text."],
+	["stale-merge", "Behind upstream, with Pi edits", "`--apply` writes a clean three-way merge. Review it."],
+	["stale", "Behind upstream, no Pi edits", "`--apply` copies the upstream version."],
+	["stale-text", "Pi edits mixed with old upstream text", "These lines exist in an older upstream version but not in the target. Replace them with the target text by hand."],
+	["drift-binary", "Binary files that differ", "Compare by hand."],
+	["missing", "Upstream files the port does not ship", "Port them, or add them to `excluded` in upstream.json."],
+	["unlisted", "Pi-only files not listed in piOwned", "Add them to `piOwned` in upstream.json, or delete them."],
+	["pi-owned-missing", "piOwned paths that do not exist", "Remove them from upstream.json."],
+	["pi-owned", "Pi-owned rewrites", "Not compared. Port upstream intent by hand."],
+	["pi-only", "Pi-only files", "No upstream counterpart."],
+	["adapted", "Upstream text plus Pi edits", "Every difference from upstream is a Pi edit."],
+	["current", "Identical to upstream", ""],
+];
+
+export function renderDrift(drift) {
+	const failures = drift.files.filter((f) => DRIFT_FAILURES.has(f.action)).length;
+	const lines = [
+		"# Upstream drift report",
+		"",
+		`- Upstream: ${drift.repo}, directory \`${drift.upstreamPath}/\`, commit \`${drift.target}\``,
+		`- Result: ${failures === 0 ? "every shipped file matches upstream or differs only by Pi edits" : `${failures} files need work`}`,
+	];
+	for (const [action, title, note] of DRIFT_SECTIONS) {
+		const entries = drift.files.filter((f) => f.action === action);
+		if (entries.length === 0) continue;
+		lines.push("", `## ${title} (${entries.length})`, "");
+		if (note) lines.push(note, "");
+		if (action === "current") continue;
+		for (const f of entries) {
+			const extra = f.base ? ` (closest upstream: ${f.base}, ${f.piLines} differing lines${f.conflicts ? `, ${f.conflicts} conflicts` : ""})` : "";
+			lines.push(`- \`${f.path}\`${extra}`);
+			for (const l of f.staleLines ?? []) lines.push(`  - old: \`${l.trim().slice(0, 140)}\``);
+		}
+	}
+	return `${lines.join("\n")}\n`;
+}
+
 const USAGE = `Usage: node scripts/upstream.mjs <command> [options]
 
 Commands:
   status    Compare upstream.json's base commit with the upstream target.
   prepare   Apply copies, deletions, and three-way merges; record the target.
   check     Fail on conflict markers or Cursor-only mechanics in mapped files.
+  drift     Compare every shipped file with upstream (default: the recorded commit).
+            Fail when a file is behind upstream or unaccounted for.
 
 Options:
   --root <dir>      Repository root (default: current directory).
   --cache <dir>     Upstream clone cache (default: <tmp>/pstack-pi-upstream).
   --target <ref>    Upstream commit or ref (default: upstream default branch).
   --json            status: print JSON instead of Markdown.
-  --report <file>   prepare: write the Markdown report to a file.`;
+  --report <file>   prepare: write the Markdown report to a file.
+  --apply           drift: write upstream copies and three-way merges.`;
 
 export function main(argv, { stdout = process.stdout } = {}) {
 	const { values, positionals } = parseArgs({
@@ -345,9 +509,10 @@ export function main(argv, { stdout = process.stdout } = {}) {
 		options: {
 			root: { type: "string", default: process.cwd() },
 			cache: { type: "string", default: join(tmpdir(), "pstack-pi-upstream") },
-			target: { type: "string", default: "HEAD" },
+			target: { type: "string" },
 			json: { type: "boolean", default: false },
 			report: { type: "string" },
+			apply: { type: "boolean", default: false },
 			help: { type: "boolean", default: false },
 		},
 	});
@@ -365,8 +530,15 @@ export function main(argv, { stdout = process.stdout } = {}) {
 		if (findings.length === 0) stdout.write("upstream check: no conflict markers or Cursor-only mechanics.\n");
 		return findings.length === 0 ? 0 : 1;
 	}
+	if (command === "drift") {
+		const drift = computeDrift({ root, cacheDir, target: values.target });
+		if (values.json) stdout.write(`${JSON.stringify({ ...drift, files: drift.files.map(({ content, mode, ...rest }) => rest) }, null, "\t")}\n`);
+		else stdout.write(renderDrift(drift));
+		if (values.apply) applyDrift(drift, root);
+		return drift.files.some((f) => DRIFT_FAILURES.has(f.action)) && !values.apply ? 1 : 0;
+	}
 	if (command !== "status" && command !== "prepare") throw new UsageError(USAGE);
-	const plan = computePlan({ root, cacheDir, target: values.target });
+	const plan = computePlan({ root, cacheDir, target: values.target ?? "HEAD" });
 	if (command === "status") {
 		stdout.write(values.json ? `${JSON.stringify(summarize(plan), null, "\t")}\n` : renderReport(plan, { applied: false }));
 		return 0;
