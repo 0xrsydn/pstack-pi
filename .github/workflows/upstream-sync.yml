@@ -1,0 +1,93 @@
+name: Upstream sync
+run-name: Upstream sync ${{ inputs.target || 'HEAD' }}
+
+# Weekly: compare upstream.json's base commit with cursor/plugins. When pstack
+# changed, apply the mechanical part with scripts/upstream.mjs, then let a
+# Pullfrog agent resolve conflicts, adapt the result to Pi, and open a PR.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      target:
+        type: string
+        description: Upstream commit or ref (default is the upstream default branch)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write # Pullfrog mints its own GitHub App token through OIDC.
+      pull-requests: read # The open-PR check below.
+    env:
+      TARGET: ${{ inputs.target || 'HEAD' }}
+      WORK: .upstream-sync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Skip when a sync PR is already open
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json headRefName \
+            --jq '[.[] | select(.headRefName | startswith("upstream-sync/"))] | length')
+          echo "count=$open" >> "$GITHUB_OUTPUT"
+          if [ "$open" != "0" ]; then echo "::notice::An upstream-sync PR is open. Merge or close it first."; fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.open.outputs.count == '0'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Compare with upstream
+        id: status
+        if: steps.open.outputs.count == '0'
+        run: |
+          mkdir -p "$WORK"
+          node scripts/upstream.mjs status --json --cache "$WORK/cache" --target "$TARGET" > "$WORK/status.json"
+          # shellcheck disable=SC2016 # The single-quoted JavaScript must not expand in the shell.
+          node -e '
+            const p = require(`./${process.env.WORK}/status.json`);
+            const quiet = new Set(["current", "excluded", "removed-in-pi"]);
+            const actionable = p.files.filter((f) => !quiet.has(f.action)).length;
+            const out = [`behind=${p.behind}`, `actionable=${actionable}`, `target=${p.target}`, `short=${p.target.slice(0, 7)}`];
+            require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, out.join("\n") + "\n");
+            console.log(`${p.behind} upstream commits, ${actionable} actionable files, target ${p.target}`);
+          '
+
+      - name: Apply copies, deletions and three-way merges
+        if: steps.status.outputs.actionable != '' && steps.status.outputs.actionable != '0'
+        run: |
+          node scripts/upstream.mjs prepare --cache "$WORK/cache" --target "${{ steps.status.outputs.target }}" --report "$WORK/report.md"
+          npm ci --ignore-scripts
+          git status --short
+
+      - name: Adapt to Pi and open the PR
+        if: steps.status.outputs.actionable != '' && steps.status.outputs.actionable != '0'
+        uses: pullfrog/pullfrog@v0
+        with:
+          prompt_file: .github/upstream-sync/prompt.md
+          timeout: 2h
+          push: restricted # Feature branches only. No pushes to main, no tags.
+        env:
+          # Leave unset secrets empty. Keys stored in Pullfrog or the Pullfrog Router need nothing here.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}

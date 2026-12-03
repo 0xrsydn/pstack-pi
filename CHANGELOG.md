@@ -2,6 +2,16 @@
 
 Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release tags are immutable.
 
+## Unreleased
+
+### Added
+
+- Record the upstream sync base in `upstream.json`. The base is `cursor/plugins` commit `ab1f702ce8e8b6557edb56b09f52cde8bfb83f17` (2026-10-27), the closest match to the shipped files.
+- Add `scripts/upstream.mjs` with `status`, `prepare`, and `check` commands, plus tests. `prepare` copies unchanged files, deletes files that upstream removed, and three-way merges files that Pi edited.
+- Add a weekly `Upstream sync` workflow. A Pullfrog agent adapts the merged result to Pi and opens a pull request.
+- Add CI that runs `npm run check`, `npm run upstream:check`, and `npm pack --dry-run`.
+- Add the standard Pullfrog workflow for manual agent runs.
+
 ## 0.17.1
 
 Registry-only release with the same content as `0.17.0`. The npm registry refused version 0.17.0 as a previously published or staged version, so that number cannot be reused. The `v0.17.0` Git tag and its GitHub release stay as published.

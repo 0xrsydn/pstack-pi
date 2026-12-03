@@ -355,6 +355,51 @@ These upstream items stay follow-up work:
 
 Cursor-specific execution mechanics must be adapted to Pi before inclusion. Personal provider choices and the parent Pi default model are user configuration, not package defaults.
 
+## Upstream tracking
+
+[`upstream.json`](upstream.json) records the upstream repository, the `pstack` directory, and the full upstream commit that the port last synced with. It also lists the mapped directories (`skills/`, `agents/`) and the excluded paths.
+
+Check how far the port is behind upstream:
+
+```bash
+npm run upstream:status
+```
+
+The command makes a blobless clone of `cursor/plugins` in a temporary cache. It prints the upstream commits since the recorded base and puts every changed file in one class:
+
+| Class | Meaning |
+| --- | --- |
+| Copied from upstream | The Pi copy matches the upstream base, so the new upstream version replaces it. |
+| Clean three-way merge | Pi and upstream both edited the file, and `git merge-file` merged them without conflicts. |
+| Merge conflict | Pi and upstream both edited the same lines. |
+| Deleted | Upstream deleted the file, and the Pi copy matches the upstream base. |
+| Deleted upstream, edited in Pi | Upstream deleted the file, and the Pi copy has Pi edits. The file stays for review. |
+| New upstream file | Upstream added the file. It needs a Pi adaptation. |
+| Excluded or removed in Pi | The port does not ship the file. Nothing is applied. |
+
+`node scripts/upstream.mjs prepare --report <file>` applies copies, deletions, and merges to the working tree. It writes diff3 conflict markers into conflicted files and records the target commit in `upstream.json`. `npm run upstream:check` fails on unresolved conflict markers and on Cursor-only mechanics, such as `~/.cursor` paths or `run_in_background`, in Markdown files under the mapped directories. CI runs this check on every pull request.
+
+### Automatic sync with Pullfrog
+
+The [`Upstream sync`](.github/workflows/upstream-sync.yml) workflow runs every Monday and on manual dispatch:
+
+1. It stops when an `upstream-sync/*` pull request is already open.
+2. It runs `upstream.mjs status`. It stops when no file needs work.
+3. It runs `upstream.mjs prepare`.
+4. A [Pullfrog](https://pullfrog.com) agent follows [`.github/upstream-sync/prompt.md`](.github/upstream-sync/prompt.md). The agent resolves conflicts, adapts Cursor mechanics to Pi, updates this section and the changelog, and runs the checks.
+5. The agent pushes an `upstream-sync/<commit>` branch and opens a pull request. The `push: restricted` input blocks pushes to `main` and tag pushes.
+
+The agent does not edit `extensions/` and does not change the package version. Upstream changes to model defaults or routing go into the pull request as follow-up work.
+
+Setup:
+
+1. Install the Pullfrog GitHub App on this repository.
+2. Click **Verify manual installation** on the repository's page in the Pullfrog console. The repository already has `.github/workflows/pullfrog.yml`.
+3. Give Pullfrog model access. Store a provider key in Pullfrog, use the Pullfrog Router, or add one of the keys that the workflow names as a GitHub Actions secret.
+4. Run **Upstream sync** once from the Actions tab to test the setup.
+
+To sync by hand, run `prepare`, then resolve the report the same way the agent prompt describes.
+
 ## Development
 
 Requirements:
@@ -369,7 +414,7 @@ npm install --ignore-scripts
 npm run check
 ```
 
-The tests cover config validation, budget application, legacy migration, atomic persistence, and workspace-scoped Pi history retrieval.
+The tests cover config validation, budget application, legacy migration, atomic persistence, workspace-scoped Pi history retrieval, and upstream sync classification.
 History tests use temporary session files for branches, fork copies, date filtering, malformed data, and workspace isolation.
 TypeScript checks the extension against Pi's public extension types.
 
