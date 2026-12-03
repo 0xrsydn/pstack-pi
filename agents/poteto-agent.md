@@ -1,6 +1,6 @@
 ---
 name: poteto-agent
-description: Routing target for `/skill:poteto-mode` and any request for poteto's style. Resume an existing `poteto-agent` for the conversation rather than spawning a sibling. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `general-purpose` skips that read and drifts.
+description: Delegate subagent for code-writing and helper tasks spawned during a `/skill:poteto-mode` run. Use for delegates, not as the runner for `/skill:poteto-mode` itself. Spawn a fresh `poteto-agent` for each new task. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `general-purpose` skips that read and drifts.
 ---
 
 # Poteto subagent

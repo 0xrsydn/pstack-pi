@@ -6,31 +6,16 @@ disable-model-invocation: true
 
 # How
 
-Explore the codebase to answer "how does X work?" questions. Produce architectural explanations at the level of a senior engineer onboarding onto a subsystem. Build a working mental model instead of annotating source code.
-
-Use `pstack_task` with `agent: "general-purpose"` and `readonly: true` for every delegation.
-
-## 1. Assess complexity
+Explore the codebase to answer "how does X work?" questions.
 
 If the scope is ambiguous, state your interpretation and explore. The user can redirect.
 
-- **Simple.** For one module, utility, or narrow question, skip explorers. Spawn one explainer with `role: "how-explainer"`. Build its prompt from `references/explainer-prompt.md` without the explorer-findings section. Continue at step 4.
-- **Complex.** For a subsystem spanning files or services, continue at step 2.
+## 1. Explain
 
-When in doubt, use the simple path.
+Spawn one `pstack_task` with `agent: "general-purpose"`, `role: "how-explainer"`, and `readonly: true` that explores and explains in one pass. Give it the user's question and this brief:
 
-## 2. Explore complex questions
+> You are writing an architectural explanation for a senior engineer. Explore the codebase and write an explanation that a senior engineer unfamiliar with this area could read and walk away with a solid mental model. They should understand the architecture well enough to start working in it confidently. You have read-only access to the codebase.
 
-Decompose the question into two to four distinct angles. Spawn all explorers in one `pstack_task` parallel call. Set `role: "how-explorer"` on every task. Fill each angle into `references/explorer-prompt.md`.
+## 2. Present
 
-## 3. Synthesize
-
-After all explorers return, spawn one explainer with `role: "how-explainer"`. Use `references/explainer-prompt.md` and include every explorer finding.
-
-## 4. Present
-
-Present the explainer output. Light edits for clarity are acceptable. Do not substantially rewrite it.
-
-## Output format
-
-Use the applicable sections from `references/explainer-prompt.md`: Overview, Key Concepts, How It Works, Where Things Live, and Gotchas.
+Present the subagent's output. Light edits for clarity or context from the conversation are fine. Do not substantially rewrite it.

@@ -14,11 +14,26 @@ Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release
 - Add `scripts/release.mjs` with `prepare`, `notes`, and `verify` commands, plus tests. `prepare` bumps `package.json` and `package-lock.json` and renames `## Unreleased` to the new version.
 - Add a manual `Release PR` workflow that opens a `release/v<version>` pull request.
 - Add a `Release` workflow that runs after a release pull request merges. It creates the annotated tag, the GitHub release with the archive and its SHA-256 file, and the npm publication through trusted publishing. A re-run finishes a partial release.
+- Sync skills and agents with upstream `cursor/plugins` commit `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`.
+- Add the `reframe` skill. It teaches the expert words for what the user is building.
+- Add `skills/poteto-mode/worker.md`. Every `pstack_task` brief starts by pointing the child at it, so the operator's rules reach each child.
 
 ### Changed
 
 - CI checks that `package.json`, `package-lock.json`, and `CHANGELOG.md` name the same version.
 - Releases no longer need a hand-made Git tag or a manual `npm publish`.
+- Take the shorter upstream text of `poteto-mode`, its playbooks, the principle leaves, `technical-writing`, `unslop`, `sharpen`, `blast-radius`, `figure-it-out`, `teach`, and `recall`. The Pi mechanics stay: `pstack_task` with `agent` and `role`, one parallel `tasks[]` call for fan-out, and per-task `thinking` in place of model slugs.
+- `how` runs one read-only explainer with the `how-explainer` role. `why`, `reflect`, and `architect` are short inline instructions. `architect` defers large designs to `arena`.
+- `reflect` edits a copy of a skill in `.pi/skills/` or `~/.pi/agent/skills/`, never the installed package.
+- `shipping` lands a verified stack bottom-up through `gh`. `opening-a-pr` uses the `worker.md` PR rules.
+- `poteto-agent` is a delegate for playbook steps, not the runner of `/skill:poteto-mode`.
+- `comment-sicko` carries the full upstream agent text.
+- Eval, session pickup, and show-me-your-work read Pi sessions, not Cursor transcripts.
+
+### Removed
+
+- The Orchestrate playbook and its `orch` scripts, the `check-plan` script, and the reference prompts of `how`, `why`, `reflect`, and `architect`. Upstream removed them.
+- The Cursor `/loop`, cloud-agent, and `cursor-team-kit` steps in the playbooks.
 
 ## 0.17.1
 
