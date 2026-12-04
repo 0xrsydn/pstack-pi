@@ -2,7 +2,7 @@
 
 Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release tags are immutable.
 
-## Unreleased
+## 0.18.0
 
 ### Added
 
