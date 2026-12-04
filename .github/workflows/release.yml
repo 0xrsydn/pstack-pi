@@ -122,7 +122,13 @@ jobs:
 
       - name: Publish to npm
         if: steps.state.outputs.npm_exists == 'false' && vars.NPM_PUBLISH != 'false'
+        env:
+          VERSION: ${{ steps.state.outputs.version }}
         run: |
           # Trusted publishing needs npm 11.5.1 or newer. Node 22 ships npm 10.
           npm install -g npm@11
-          npm publish dist/*.tgz --access public
+          tarball="dist/$(node -p 'require("./package.json").name.replace(/^@/, "").replace("/", "-")')-$VERSION.tgz"
+          if [ ! -f "$tarball" ]; then npm pack --pack-destination dist; fi
+          ls -l dist
+          # The ./ prefix keeps npm from reading the path as a GitHub shorthand.
+          npm publish "./$tarball" --access public
