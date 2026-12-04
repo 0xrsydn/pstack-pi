@@ -14,6 +14,7 @@
 	],
 	"piOwned": [
 		"agents/general-purpose.md",
+		"skills/automate-me/SKILL.md",
 		"skills/automate-me/scripts/read-history.mjs",
 		"skills/automate-me/scripts/read-history.test.mjs",
 		"skills/setup-pstack/SKILL.md"
