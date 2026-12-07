@@ -310,11 +310,30 @@ Skills added in 0.17.0:
 - `/skill:in-your-own-words` restates the goal and the problem before work starts.
 - `/skill:ketchup` reports what changed since your last message and what waits on you.
 - `/skill:benchmark-checklist` vets a performance number before you report it.
+- `/skill:statechart` checks a TLA+ model with TLC or a Lean 4 proof, draws it as Mermaid, marks each rule break or unproven gap, and reports the shortest path to each one. See [statechart toolchains](#statechart-toolchains).
 - `/skill:create-formal-verification-skill` and `/skill:maintain-formal-verification-skill` generate and maintain a project-local formal check.
 
 The package retains Pi's progressive skill loading. Most pstack skills use `disable-model-invocation: true` and load only when explicitly invoked or referenced by another pstack workflow.
 
 Cursor Cloud Automations are not included. Cursor-specific control plugins degrade to direct verification through the tools available in the Pi session.
+
+### Statechart toolchains
+
+`/skill:statechart` runs upstream's scripts, which need TLC and Java for TLA+ models, and Lean `v4.34.1` for proofs. The skill tries `mise` first, as upstream does. Two other paths work:
+
+- Already-installed tools: set `TLA2TOOLS` to a `tla2tools.jar` and `JAVA` to a java binary for TLA+, and `LEAN_SYSROOT` to a Lean `v4.34.1` install for Lean 4.
+- Nix: `nix run .#statechart -- <args>` sets all three and runs the skill. `nix develop` puts them on `PATH`.
+
+The flake pins the same versions upstream does: TLC 1.7.4 from nixpkgs, temurin 25, and Lean 4.34.1 from its release zip with the checksums in `scripts/lean/toolchain.ts`. `nix develop .#statechart` is the lean-free shell that CI uses for the TLA+ suite.
+
+Run the suite:
+
+```bash
+npm install --no-save --prefix skills/statechart/scripts
+nix develop .#statechart --command bash -c 'npm run test:statechart'
+```
+
+One test, the symlinked launcher case, fails on macOS because `os.tmpdir()` sits under `/var`, which is a symlink to `/private/var`. It passes on Linux, which is where CI runs.
 
 ### Personal working preferences
 
@@ -348,9 +367,11 @@ Upstream removed the Orchestrate playbook, its `orch` scripts, the `check-plan` 
 
 The port also carries the current upstream text for files that had drifted before the recorded base, such as the principle leaves, `tdd`, `typescript-best-practices`, and `blast-radius`. `upstream:drift` keeps that true in CI, so a file that falls behind cannot hide again.
 
+`statechart` ships with its upstream scripts and tests. The only change is the display step: Pi cannot show an image inline, so the skill hands over the Mermaid text and the rendered file path.
+
 These upstream items stay excluded or follow-up work:
 
-- `statechart` and `poteto-help`, which need a Pi adaptation of Cursor-specific mechanics.
+- `poteto-help`, which needs a Pi adaptation of Cursor-specific mechanics.
 - `ketchup-video`, which renders a video that a terminal cannot show inline.
 - `make-bot-ui` and the `benny` automations, which target Cursor and Grok Bot services.
 - The upstream model defaults and routing changes: an Opus-first preset, three-seat panels with Fable 5.2 and Gemini 4 Neon, nine roles instead of 17, and no level above `xhigh`. The extension keeps its own preset and roles until the maintainer decides.

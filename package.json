@@ -15,6 +15,7 @@
 	"scripts": {
 		"check": "npm run typecheck && npm test",
 		"test": "node --experimental-strip-types --test extensions/pstack/*.test.ts skills/automate-me/scripts/*.test.mjs scripts/*.test.mjs",
+		"test:statechart": "node --disable-warning=ExperimentalWarning --test skills/statechart/scripts/test/*.test.ts",
 		"upstream:status": "node scripts/upstream.mjs status",
 		"upstream:check": "node scripts/upstream.mjs check",
 		"upstream:drift": "node scripts/upstream.mjs drift",

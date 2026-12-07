@@ -310,3 +310,12 @@ test("prepare does not apply files that upstream.json lists as piOwned", (t) => 
 	applyPlan(plan, root);
 	assert.equal(readFileSync(join(root, "skills/a/SKILL.md"), "utf8"), DRIFT_LOCAL["skills/a/SKILL.md"]);
 });
+
+test("an empty or origin-less cache directory is rebuilt instead of failing", (t) => {
+	const { root, cacheDir, up } = fixture(t);
+	mkdirSync(cacheDir, { recursive: true });
+	assert.doesNotThrow(() => computePlan({ root, cacheDir }));
+	rmSync(join(cacheDir, "config"), { force: true });
+	git(up, "commit", "-q", "--allow-empty", "-m", "again");
+	assert.doesNotThrow(() => computePlan({ root, cacheDir }));
+});
