@@ -2,6 +2,22 @@
 
 Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release tags are immutable.
 
+## Unreleased
+
+Sync with upstream `cursor/plugins` commit `dc596cc050ee187d0a3d67360e764e4c8238f543`.
+
+### Added
+
+- Port the upstream `no-prose` skill. `/skill:no-prose` audits agent-facing prose, replaces enforceable rules with code, types, lints, or tests, and prunes the rest by blinded ablation. The inventory lists Pi's context files, prompts, and skill paths in place of Cursor rules. Replicates run as one parallel `pstack_task` call, and each transcript is the child message list in its result.
+
+### Changed
+
+- The Eval playbook takes upstream's experiment controls: preregistration, a control arm, negative controls, ablation, `k >= 2` trials per cell, deterministic checks before the judge, contamination checks, intention-to-treat totals, and blinded pairs for prose. Candidates keep their own `cwd`, a per-task `thinking` level, and transcripts from the `pstack_task` result.
+
+### Removed
+
+- The `no-prose` clause that keeps judgment calls in path-scoped rules. Pi has no path-scoped rules, so the skill keeps them in on-demand skills.
+
 ## 0.19.0
 
 ### Added
