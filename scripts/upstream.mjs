@@ -68,11 +68,16 @@ export function writeConfigCommit(root, commit) {
 	writeFileSync(file, `${JSON.stringify(raw, null, "\t")}\n`);
 }
 
+const isGitRepo = (dir) => git(dir, ["rev-parse", "--git-dir"], { allowFail: true }).status === 0;
+
 /** Clones or refreshes a bare copy of the upstream repository. Drift detection reads old file versions, so the clone is full. */
 export function ensureUpstream(repo, cacheDir) {
+	// A failed clone can leave an empty directory behind, and a bare clone can lack `origin`.
+	if (existsSync(cacheDir) && !isGitRepo(cacheDir)) rmSync(cacheDir, { recursive: true, force: true });
 	if (existsSync(cacheDir)) {
 		const url = git(cacheDir, ["config", "--get", "remote.origin.url"], { allowFail: true }).stdout.trim();
-		if (url !== repo) throw new UsageError(`cache ${cacheDir} tracks ${url || "no remote"}, not ${repo}. Delete it or pass --cache.`);
+		if (url !== "" && url !== repo) throw new UsageError(`cache ${cacheDir} tracks ${url}, not ${repo}. Delete it or pass --cache.`);
+		if (url === "") git(cacheDir, ["remote", "add", "origin", repo]);
 		git(cacheDir, ["fetch", "--quiet", "--prune", "origin", "+refs/heads/*:refs/heads/*"]);
 		return;
 	}

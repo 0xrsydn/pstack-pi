@@ -7,7 +7,6 @@
 		"agents/"
 	],
 	"excluded": [
-		"skills/statechart/",
 		"skills/ketchup-video/",
 		"skills/make-bot-ui/",
 		"skills/poteto-help/"

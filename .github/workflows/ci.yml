@@ -33,3 +33,21 @@ jobs:
       # package.json, package-lock.json, and the CHANGELOG.md section must agree.
       - run: npm run release:verify
       - run: npm pack --dry-run
+
+  # The statechart skill drives TLC through Java. The Lean live tests skip without
+  # LEAN_SYSROOT, so this job stays on the lean-free dev shell.
+  statechart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Run the statechart suite
+        run: |
+          nix develop .#statechart --command bash -euo pipefail -c '
+            node --version
+            java -version 2>&1 | head -1
+            npm install --no-save --prefix skills/statechart/scripts
+            npm run test:statechart
+          '

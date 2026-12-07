@@ -2,6 +2,20 @@
 
 Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release tags are immutable.
 
+## Unreleased
+
+### Added
+
+- Port the upstream `statechart` skill with its scripts and test suite. `/skill:statechart` checks a TLA+ model with TLC or a Lean 4 proof, draws it as Mermaid, marks each rule break or unproven gap, and reports the shortest path to each one.
+- Add `flake.nix` for the statechart toolchains. It pins TLC 1.7.4, temurin 25, and Lean 4.34.1 with the checksums from `scripts/lean/toolchain.ts`. `nix run .#statechart` runs the skill, `nix develop` provides the tools, and `nix develop .#statechart` is the lean-free shell that CI uses.
+- Add `test:statechart` and a CI job that runs the suite through that lean-free shell.
+- Point `create-formal-verification-skill` back at `/statechart` now that the skill ships.
+
+### Changed
+
+- `statechart` leaves the excluded list in `upstream.json`, so the sync and drift checks cover it.
+- The statechart display step gives the Mermaid text and the rendered file path, because Pi cannot show an image inline. TLA+ runs keep upstream's `mise` path, and also accept `TLA2TOOLS`, `JAVA`, and `LEAN_SYSROOT`.
+
 ## 0.18.0
 
 ### Added
@@ -22,6 +36,8 @@ Versions identify pstack-pi releases, not upstream Cursor pstack parity. Release
 
 ### Changed
 
+- `statechart` leaves the excluded list in `upstream.json`, so the sync and drift checks cover it.
+- The statechart display step gives the Mermaid text and the rendered file path, because Pi cannot show an image inline.
 - CI checks that `package.json`, `package-lock.json`, and `CHANGELOG.md` name the same version.
 - Catch up 26 files that fell behind upstream before the recorded base: the principle leaves, `tdd`, `typescript-best-practices`, `blast-radius`, `recall`, `teach`, `figure-it-out`, `no-comments`, `create-verification-skill`, `pause-safely`, `visual-parity`, `authoring-a-skill`, `prototype.md`, `log.sh`, `poteto-agent`, and `interrogate`.
 - Take upstream's shorter `interrogate`. Adversaries run arena Phase A and B, and every finding is verified by rerunning its command. Delete the four reference prompts it no longer uses.
