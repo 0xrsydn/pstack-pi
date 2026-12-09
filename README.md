@@ -313,6 +313,10 @@ Skills added in 0.17.0:
 - `/skill:statechart` checks a TLA+ model with TLC or a Lean 4 proof, draws it as Mermaid, marks each rule break or unproven gap, and reports the shortest path to each one. See [statechart toolchains](#statechart-toolchains).
 - `/skill:create-formal-verification-skill` and `/skill:maintain-formal-verification-skill` generate and maintain a project-local formal check.
 
+Skills added after 0.19.0:
+
+- `/skill:no-prose` audits agent-facing prose, replaces enforceable rules with code, types, lints, or tests, and prunes the rest by blinded ablation. `/skill:correct` starts from repeated agent mistakes. `/skill:no-prose` starts from the existing docs and skills.
+
 The package retains Pi's progressive skill loading. Most pstack skills use `disable-model-invocation: true` and load only when explicitly invoked or referenced by another pstack workflow.
 
 Cursor Cloud Automations are not included. Cursor-specific control plugins degrade to direct verification through the tools available in the Pi session.
@@ -361,7 +365,7 @@ Private history and evidence paths do not belong in the published mode skill.
 
 ## Upstream scope
 
-The skills and agents follow upstream `cursor/plugins` commit `ee0b0d82edfc0b352f78943a4703b7866d0f98e6`, adapted to Pi. This covers `poteto-mode`, its playbooks and `worker.md`, the routed skills (`how`, `why`, `reflect`, `architect`, `arena`, `swarm`, `interrogate`), the principle leaves, and the new `reframe` skill. The extension keeps the Pi-native setup, all 17 routing roles, and isolated delegation.
+The skills and agents follow upstream `cursor/plugins` commit `dc596cc050ee187d0a3d67360e764e4c8238f543`, adapted to Pi. This covers `poteto-mode`, its playbooks and `worker.md`, the routed skills (`how`, `why`, `reflect`, `architect`, `arena`, `swarm`, `interrogate`), the principle leaves, `reframe`, and the new `no-prose` skill. The extension keeps the Pi-native setup, all 17 routing roles, and isolated delegation.
 
 Upstream removed the Orchestrate playbook, its `orch` scripts, the `check-plan` script, and the reference prompts of `how`, `why`, `reflect`, `architect`, and `interrogate`. The port removes them too. `interrogate` follows upstream's structure: adversaries run arena Phase A and B, then every finding is verified by rerunning its command.
 
@@ -371,7 +375,7 @@ The port also carries the current upstream text for files that had drifted befor
 
 These upstream items stay excluded or follow-up work:
 
-- `poteto-help`, which needs a Pi adaptation of Cursor-specific mechanics.
+- `poteto-help`, which needs a Pi adaptation of Cursor-specific mechanics. Its upstream recipes now include `/reframe` and `/no-prose`.
 - `ketchup-video`, which renders a video that a terminal cannot show inline.
 - `make-bot-ui` and the `benny` automations, which target Cursor and Grok Bot services.
 - The upstream model defaults and routing changes: an Opus-first preset, three-seat panels with Fable 5.2 and Gemini 4 Neon, nine roles instead of 17, and no level above `xhigh`. The extension keeps its own preset and roles until the maintainer decides.
